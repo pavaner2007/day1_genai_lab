@@ -12,6 +12,12 @@ from pydantic import ValidationError
 from src.analyzer import DocumentAnalyzer
 from src.assistant import DEFAULT_SYSTEM_INSTRUCTION, StreamingAssistant, run_interactive_chat
 from src.config import ConfigurationError, configure_logging, create_client, load_config
+from src.rag import (
+    DEFAULT_COLLECTION_NAME,
+    ChromaRAGPipeline,
+    format_citations,
+    run_interactive_rag,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -93,6 +99,60 @@ def build_parser() -> argparse.ArgumentParser:
         help="Sampling temperature for extraction (default: 0.1).",
     )
 
+    rag_parser = subparsers.add_parser(
+        "rag",
+        help="Mode 3: ChromaDB Retrieval-Augmented Generation (RAG) Assistant.",
+    )
+    rag_parser.add_argument(
+        "--ingest",
+        type=Path,
+        action="append",
+        default=None,
+        help="File or directory path to chunk, embed, and index into ChromaDB (repeatable).",
+    )
+    rag_parser.add_argument(
+        "--query",
+        type=str,
+        default=None,
+        help="Run a single grounded RAG query and exit (omit for interactive REPL).",
+    )
+    rag_parser.add_argument(
+        "--top-k",
+        type=int,
+        default=4,
+        help="Number of top matching chunks to retrieve from ChromaDB (default: 4).",
+    )
+    rag_parser.add_argument(
+        "--db-dir",
+        type=Path,
+        default=None,
+        help="ChromaDB persistence directory (defaults to CHROMA_DB_DIR or .chroma_db).",
+    )
+    rag_parser.add_argument(
+        "--collection",
+        type=str,
+        default=DEFAULT_COLLECTION_NAME,
+        help=f"ChromaDB collection name (default: {DEFAULT_COLLECTION_NAME}).",
+    )
+    rag_parser.add_argument(
+        "--model",
+        type=str,
+        default=None,
+        help="Override the Gemini generation model (defaults to GEMINI_MODEL or gemini-3.5-flash-lite).",
+    )
+    rag_parser.add_argument(
+        "--embedding-model",
+        type=str,
+        default=None,
+        help="Override the Gemini embedding model (defaults to GEMINI_EMBEDDING_MODEL or gemini-embedding-001).",
+    )
+    rag_parser.add_argument(
+        "--temperature",
+        type=float,
+        default=0.2,
+        help="Sampling temperature for grounded answer generation (default: 0.2).",
+    )
+
     return parser
 
 
@@ -161,15 +221,68 @@ def _run_analyze_mode(
     return 0
 
 
-def _run_interactive_menu(client: object, default_model: str) -> int:
-    """Prompt the user to choose Mode 1 or Mode 2 when launched without subcommands."""
+def _run_rag_mode(
+    client: object,
+    model: str,
+    embedding_model: str,
+    persist_dir: Path | str,
+    collection_name: str = DEFAULT_COLLECTION_NAME,
+    ingest_paths: list[Path] | None = None,
+    query: str | None = None,
+    top_k: int = 4,
+    temperature: float = 0.2,
+) -> int:
+    pipeline = ChromaRAGPipeline(
+        client=client,
+        model=model,
+        embedding_model=embedding_model,
+        persist_dir=persist_dir,
+        collection_name=collection_name,
+        temperature=temperature,
+    )
+
+    if ingest_paths:
+        for path in ingest_paths:
+            added = pipeline.ingest_path(path)
+            print(
+                f"Ingested {added} chunk(s) from {path} (total indexed={pipeline.count()})",
+                file=sys.stderr,
+            )
+
+    if query is not None:
+        print("Answer: ", end="", flush=True)
+        result = pipeline.ask(
+            query,
+            top_k=top_k,
+            on_chunk=lambda piece: print(piece, end="", flush=True),
+            on_complete=lambda: print("", flush=True),
+        )
+        print(format_citations(result.citations))
+        print(f"[Tokens] {result.usage.format_line()}", file=sys.stderr)
+        return 0
+
+    if ingest_paths and not sys.stdin.isatty():
+        return 0
+
+    run_interactive_rag(pipeline=pipeline, top_k=top_k)
+    return 0
+
+
+def _run_interactive_menu(
+    client: object,
+    default_model: str,
+    default_embedding_model: str,
+    default_chroma_dir: str,
+) -> int:
+    """Prompt the user to choose Mode 1, Mode 2, or Mode 3 when launched without subcommands."""
     print("\nDay 1 GenAI Lab CLI")
     print("  1. Mode 1 — Multi-Turn Streaming Assistant")
     print("  2. Mode 2 — Schema-Validated JSON Analyzer")
-    print("  3. Exit")
+    print("  3. Mode 3 — ChromaDB RAG Assistant")
+    print("  4. Exit")
 
     try:
-        choice = input("\nSelect mode (1/2/3): ").strip()
+        choice = input("\nSelect mode (1/2/3/4): ").strip()
     except (EOFError, KeyboardInterrupt):
         print("\nExiting.")
         return 0
@@ -181,6 +294,18 @@ def _run_interactive_menu(client: object, default_model: str) -> int:
         file_path = Path(path_or_blank) if path_or_blank else None
         return _run_analyze_mode(client=client, model=default_model, file_path=file_path)
     if choice == "3":
+        ingest_input = input(
+            "Enter file/directory path to ingest (or press Enter to query existing index): "
+        ).strip()
+        ingest_paths = [Path(ingest_input)] if ingest_input else None
+        return _run_rag_mode(
+            client=client,
+            model=default_model,
+            embedding_model=default_embedding_model,
+            persist_dir=default_chroma_dir,
+            ingest_paths=ingest_paths,
+        )
+    if choice == "4":
         return 0
 
     print(f"Invalid selection: {choice}", file=sys.stderr)
@@ -217,7 +342,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 temperature=args.temperature,
             )
 
-        return _run_interactive_menu(client=client, default_model=config.model)
+        if args.mode == "rag":
+            return _run_rag_mode(
+                client=client,
+                model=args.model or config.model,
+                embedding_model=args.embedding_model or config.embedding_model,
+                persist_dir=args.db_dir or config.chroma_dir,
+                collection_name=args.collection,
+                ingest_paths=args.ingest,
+                query=args.query,
+                top_k=args.top_k,
+                temperature=args.temperature,
+            )
+
+        return _run_interactive_menu(
+            client=client,
+            default_model=config.model,
+            default_embedding_model=config.embedding_model,
+            default_chroma_dir=config.chroma_dir,
+        )
 
     except ConfigurationError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)

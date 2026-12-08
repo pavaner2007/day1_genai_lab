@@ -10,3 +10,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+
+# Local ChromaDB persistence
+.chroma_db/
+chroma/
