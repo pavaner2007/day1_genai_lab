@@ -1,0 +1,12 @@
+Incident Report — Checkout Payment Gateway Latency Spike
+Date: 2026-12-08
+Reported by: SRE On-Call (Maya Patel)
+
+Between 02:15 UTC and 02:48 UTC, the production checkout service experienced a 4.2x increase in p99 latency and a 6.5% HTTP 504 timeout rate on /api/v2/payments/authorize. Root cause analysis traced the spike to an unindexed lookup query introduced in release v2.14.3 combined with connection pool saturation on the primary PostgreSQL replica.
+
+Immediate mitigation rolled back release v2.14.3 and restored normal p99 latency (<180ms) by 02:52 UTC.
+
+Follow-up Actions:
+- Database Team (Alex Kim) must add a composite index on payment_intents(merchant_id, created_at) by 2026-12-10.
+- Platform Engineering (Priya Nair) should increase PgBouncer max_client_conn alerts and add a pre-merge query plan check in CI by 2026-12-12.
+- Support Lead (Jordan Lee) will send a status update to affected enterprise merchants by end of day today.
