@@ -42,7 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--model",
         type=str,
         default=None,
-        help="Override the Gemini model name (defaults to GEMINI_MODEL or gemini-2.5-flash).",
+        help="Override the Gemini model name (defaults to GEMINI_MODEL or gemini-3.5-flash-lite).",
     )
     chat_parser.add_argument(
         "--system",
@@ -84,7 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--model",
         type=str,
         default=None,
-        help="Override the Gemini model name (defaults to GEMINI_MODEL or gemini-2.5-flash).",
+        help="Override the Gemini model name (defaults to GEMINI_MODEL or gemini-3.5-flash-lite).",
     )
     analyze_parser.add_argument(
         "--temperature",

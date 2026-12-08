@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class PriorityLevel(str, Enum):
@@ -19,8 +19,6 @@ class PriorityLevel(str, Enum):
 
 class ActionItem(BaseModel):
     """A single actionable follow-up extracted from a document."""
-
-    model_config = ConfigDict(extra="forbid")
 
     task: str = Field(..., min_length=1, description="Clear description of the action item.")
     owner: str | None = Field(
@@ -43,8 +41,6 @@ class ActionItem(BaseModel):
 
 class DocumentAnalysis(BaseModel):
     """Strictly validated JSON payload extracted from raw text or documents."""
-
-    model_config = ConfigDict(extra="forbid")
 
     summary: str = Field(
         ...,

@@ -10,7 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from google import genai
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 PLACEHOLDER_KEY = "your_gemini_api_key_here"
 
 
@@ -59,3 +59,6 @@ def configure_logging(level: str = "INFO") -> None:
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
         datefmt="%H:%M:%S",
     )
+    if numeric_level > logging.DEBUG:
+        for noisy_logger in ("google_genai", "httpx2", "httpcore2", "urllib3"):
+            logging.getLogger(noisy_logger).setLevel(logging.WARNING)

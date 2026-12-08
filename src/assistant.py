@@ -65,6 +65,7 @@ class StreamingAssistant:
         self,
         user_message: str,
         on_chunk: Callable[[str], None] | None = None,
+        on_complete: Callable[[], None] | None = None,
     ) -> tuple[str, TokenUsage]:
         """Send one user turn, stream response chunks, and log token usage."""
         prompt = user_message.strip()
@@ -84,6 +85,9 @@ class StreamingAssistant:
             metadata = getattr(chunk, "usage_metadata", None)
             if metadata is not None:
                 turn_usage = TokenUsage.from_usage_metadata(metadata)
+
+        if on_complete is not None:
+            on_complete()
 
         self.turn_count += 1
         self.total_usage = self.total_usage + turn_usage
@@ -182,15 +186,23 @@ def run_interactive_chat(
             output_stream.write(piece)
             output_stream.flush()
 
+        def _finish_stream() -> None:
+            output_stream.write("\n")
+            output_stream.flush()
+
         try:
-            _, usage = assistant.send_turn(user_input, on_chunk=_stream_chunk)
+            _, usage = assistant.send_turn(
+                user_input,
+                on_chunk=_stream_chunk,
+                on_complete=_finish_stream,
+            )
         except Exception as exc:
             output_stream.write(f"\n[Error] Failed to stream response: {exc}\n\n")
             output_stream.flush()
             continue
 
         output_stream.write(
-            f"\n[Tokens | Turn {assistant.turn_count}] {usage.format_line()} "
+            f"[Tokens | Turn {assistant.turn_count}] {usage.format_line()} "
             f"| session_total={assistant.total_usage.total_tokens}\n\n"
         )
         output_stream.flush()

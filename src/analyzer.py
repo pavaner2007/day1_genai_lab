@@ -100,16 +100,16 @@ class DocumentAnalyzer:
         """Strictly validate model output into a DocumentAnalysis instance."""
         parsed = getattr(response, "parsed", None)
         if isinstance(parsed, DocumentAnalysis):
-            return DocumentAnalysis.model_validate(parsed.model_dump())
+            return DocumentAnalysis.model_validate(parsed.model_dump(), extra="forbid")
         if isinstance(parsed, dict):
-            return DocumentAnalysis.model_validate(parsed)
+            return DocumentAnalysis.model_validate(parsed, extra="forbid")
 
         raw_text = (getattr(response, "text", None) or "").strip()
         if not raw_text:
             raise ValueError("Model returned an empty response instead of JSON.")
 
         try:
-            return DocumentAnalysis.model_validate_json(raw_text)
+            return DocumentAnalysis.model_validate_json(raw_text, extra="forbid")
         except ValidationError:
             logger.error("Schema validation failed for raw payload: %s", raw_text)
             raise
